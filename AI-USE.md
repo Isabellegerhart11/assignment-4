@@ -1,0 +1,10 @@
+# AI-use disclosure
+
+This document records AI-assisted work for Assignment 4. Keep entries specific, accurate, and free of credentials or private third-party content.
+
+| Date | Tool or model | Use | Human review and outcome |
+| --- | --- | --- | --- |
+| 2026-11-17 | Codex (GPT-5) | Reviewed the assignment brief, inspected the empty workspace, proposed the staged architecture, and created the Stage 1 documentation scaffold at the user's direction. | The user reviewed the proposed plan and explicitly approved Stage 1 only. No application code or external service was created. |
+| 2026-11-17 | Codex (GPT-5) | Created the approved Stage 2 FastAPI, SQLite, and backend-test foundation; updated documentation to distinguish implemented behavior from planned work. | The user approved the `AAPL`, one-minute, historical-seed, and replay-speed decisions. The user will review test results before Stage 3. |
+
+Future entries should state what the tool was asked to do, the resulting files or decision, and the user's review or verification.

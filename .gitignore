@@ -1,0 +1,32 @@
+# Operating-system and editor files
+.DS_Store
+.idea/
+
+# Python environments, caches, and test output
+.venv/
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Frontend dependencies, builds, and test output
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+playwright-report/
+test-results/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Local databases and runtime files
+data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.log

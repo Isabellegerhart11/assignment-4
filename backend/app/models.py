@@ -1,0 +1,95 @@
+"""Typed API and persistence models."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from enum import Enum
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class FeedState(str, Enum):
+    """States that the future market-data feed can report to clients."""
+
+    CONNECTING = "connecting"
+    LIVE = "live"
+    STALE = "stale"
+    RECONNECTING = "reconnecting"
+    UNAVAILABLE = "unavailable"
+    REPLAY = "replay"
+
+
+class HealthResponse(BaseModel):
+    """Response returned by the local health endpoint."""
+
+    status: str = "ok"
+    database: str = "ready"
+
+
+class ObservationInput(BaseModel):
+    """A normalized candle observation before it is persisted."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    source: str = Field(min_length=1, max_length=100)
+    source_observation_id: str | None = Field(default=None, max_length=255)
+    symbol: str = Field(min_length=1, max_length=32)
+    interval_seconds: int = Field(gt=0)
+    candle_start_at_utc: datetime
+    source_time_utc: datetime | None = None
+    received_at_utc: datetime
+    open: Decimal = Field(gt=0)
+    high: Decimal = Field(gt=0)
+    low: Decimal = Field(gt=0)
+    close: Decimal = Field(gt=0)
+    volume: Decimal = Field(ge=0)
+    is_complete: bool
+    raw_payload_json: str | None = None
+
+    @field_validator("symbol")
+    @classmethod
+    def normalize_symbol(cls, value: str) -> str:
+        return value.upper()
+
+    @field_validator("candle_start_at_utc", "source_time_utc", "received_at_utc")
+    @classmethod
+    def require_utc_aware_time(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("timestamps must include a timezone")
+        return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def validate_ohlc_bounds(self) -> "ObservationInput":
+        if self.high < max(self.open, self.close):
+            raise ValueError("high must be at least open and close")
+        if self.low > min(self.open, self.close):
+            raise ValueError("low must be at most open and close")
+        if self.low > self.high:
+            raise ValueError("low cannot exceed high")
+        return self
+
+
+class ObservationRecord(ObservationInput):
+    """An immutable persisted version of an observation."""
+
+    observation_id: UUID
+    revision: int = Field(gt=0)
+    payload_hash: str = Field(min_length=64, max_length=64)
+    created_at_utc: datetime
+
+
+class PersistenceAction(str, Enum):
+    INSERTED = "inserted"
+    DUPLICATE = "duplicate"
+    REVISED = "revised"
+
+
+class PersistResult(BaseModel):
+    """Repository outcome for a single normalized observation."""
+
+    action: PersistenceAction
+    observation: ObservationRecord
