@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import Enum
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -148,3 +149,29 @@ class PersistResult(BaseModel):
 
     action: PersistenceAction
     observation: ObservationRecord
+
+
+class DashboardSnapshotEvent(BaseModel):
+    """Persisted chart context sent first to a connected dashboard."""
+
+    type: Literal["snapshot"] = "snapshot"
+    data_origin: Literal["historical_context"] = "historical_context"
+    source_label: str = "Yahoo Finance via yfinance"
+    symbol: str
+    interval_seconds: int = 60
+    candles: list[ObservationRecord]
+
+
+class DashboardCandleEvent(BaseModel):
+    """A newly persisted live candle or immutable correction revision."""
+
+    type: Literal["candle"] = "candle"
+    data_origin: Literal["live"] = "live"
+    candle: ObservationRecord
+
+
+class DashboardStatusEvent(BaseModel):
+    """A feed-status transition sent to dashboard clients."""
+
+    type: Literal["feed_status"] = "feed_status"
+    status: FeedStatus

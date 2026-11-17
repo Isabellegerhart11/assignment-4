@@ -20,7 +20,7 @@ Each row is an immutable normalized version of one candle observation.
 | `revision` | Monotonically increasing version for the logical candle. |
 | `is_complete` | Whether the candle interval has closed. |
 | `payload_hash` | Canonical-content hash for duplicate detection. |
-| `raw_payload_json` | Compact public provider payload retained for troubleshooting; it must never contain credentials or private data. |
+| `raw_payload_json` | Compact public provider payload retained for troubleshooting; seeded records include `record_kind: historical_context`. It must never contain credentials or private data. |
 
 ## Logical identity and indexes
 
@@ -34,3 +34,7 @@ A logical candle is identified by `(source, symbol, interval_seconds, candle_sta
 - **Completion:** the active candle is stored with `is_complete = false`. The first tick in a later minute stores the prior interval as a newer `is_complete = true` revision.
 
 The current DDL creates the table, logical-candle revision constraint, duplicate-content constraint, and a replay-order index. Database initialization and the repository rules are covered by automated tests in `backend/tests/`.
+
+## Dashboard query and seed use
+
+The WebSocket snapshot uses the newest revision for each logical candle, ordered by candle start, so the chart does not draw multiple bars for the same minute. The REST retrieval endpoint intentionally continues to return all revisions for audit and future replay. At startup, the limited historical seed creates completed observations under the same Yahoo source and marks their raw context as historical; the dashboard labels the initial context accordingly rather than representing it as live.

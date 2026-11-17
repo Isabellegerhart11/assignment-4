@@ -2,7 +2,7 @@
 
 ## Status
 
-Stages 1–3 are complete: the repository, documentation foundation, FastAPI/SQLite backend, Yahoo Finance ingestion pipeline, retrieval API, deterministic tests, and a bounded live smoke test exist. The Vue frontend, browser WebSocket endpoint, chart, historical seed, and replay interface are still pending.
+Stages 1–4 are complete: the repository, FastAPI/SQLite ingestion backend, local Vue dashboard, persisted Yahoo historical seed, browser WebSocket, chart, deterministic tests, and bounded browser smoke tests exist. Replay controls, indicators, trading behavior, external hosting, and the submission video are still pending or explicitly out of scope.
 
 ## Part 4.1 goal
 
@@ -16,15 +16,19 @@ Yahoo Finance AsyncWebSocket
         v
 normalizer -> one-minute candle builder -> append-only SQLite
                                              |
+                   |-------------------------|
+                   v                         v
+GET /api/observations/{symbol}     /ws/market/{symbol}
+                                             |
                                              v
-                              GET /api/observations/{symbol}
+                              Vue + Lightweight Charts dashboard
 
-Future: SQLite + feed status -> FastAPI browser WebSocket -> Vue dashboard/chart
+The WebSocket sends a persisted historical-context snapshot first, followed by live candle revisions and typed feed-status transitions.
 ```
 
 The detailed data flow, schema, design choices, and test strategy are in [`docs/`](docs/).
 
-## Backend setup and startup
+## Local startup
 
 The backend requires Python 3.11 or later. From the repository root:
 
@@ -35,7 +39,19 @@ cd backend
 ../.venv/bin/uvicorn app.main:app --reload
 ```
 
-The health endpoint is available at `http://127.0.0.1:8000/health`. On startup, the backend creates the local SQLite database at `data/market.db` unless `MARKET_DB_PATH` is set. The current CORS policy permits only the planned local frontend address, `http://localhost:5173`.
+If your Python installation cannot locate its trusted certificate store, first run `.venv/bin/python -m certifi` and use the printed path as `SSL_CERT_FILE` when starting the backend. Do not disable TLS verification.
+
+In a second terminal, start the frontend:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5173`. The health endpoint is `http://127.0.0.1:8000/health`. Startup creates the ignored SQLite database at `data/market.db` unless `MARKET_DB_PATH` is set. CORS permits the local Vite address, `http://localhost:5173`.
+
+No credentials are required. Optional local-only settings are `MARKET_SYMBOL` (default `AAPL`), `MARKET_HISTORY_LIMIT` (default `60` one-minute bars), `MARKET_SEED_HISTORY`, and `MARKET_ENABLE_LIVE_FEED`. To demonstrate the non-live display deterministically, set `MARKET_FORCE_UNAVAILABLE=true`; it does not contact Yahoo and retains any already persisted chart data.
 
 Run the backend tests from the repository root:
 
@@ -43,7 +59,7 @@ Run the backend tests from the repository root:
 PYTHONPATH=backend .venv/bin/pytest backend/tests -q
 ```
 
-The implemented retrieval endpoint returns all stored versions in chronological candle/revision order:
+The retrieval endpoint returns all stored versions in chronological candle/revision order:
 
 ```text
 GET /api/observations/AAPL?source=yahoo-finance&interval_seconds=60
@@ -76,14 +92,17 @@ No credentials are needed for the implemented foundation. Do not commit credenti
 
 ## Current implementation
 
-- FastAPI application factory with typed `/health` and chronological observation-retrieval endpoints.
-- Local-only CORS configuration for the future Vue development server.
+- FastAPI application factory with typed `/health`, chronological observation retrieval, and `/ws/market/{symbol}` endpoints.
+- A dashboard session that seeds a limited set of persisted, completed one-minute Yahoo bars before running the live feed.
+- A WebSocket snapshot event, live candle-revision event, and feed-status event, each carrying the relevant source/receipt timestamps.
+- Vue 3 + Vite + TypeScript dashboard in `frontend/` with TradingView Lightweight Charts candlesticks and volume bars.
 - Idempotent SQLite initialization for append-only market observations.
 - `yfinance.AsyncWebSocket` adapter for the approved `AAPL` source, with `connecting`, `live`, `stale`, `reconnecting`, and `unavailable` states.
 - Typed Yahoo-message normalization, including source time, local receipt time, source identifier when available, and compact raw payload JSON.
 - One-minute candle building: active candles are provisional and a later interval finalizes them through an append-only revision. Out-of-order corrections create a new final revision.
-- Automated backend tests for the health endpoint, CORS, database initialization, duplicate suppression, revisions, out-of-order corrections, feed-state transitions, and chronological retrieval.
+- Frontend source/data-age/status presentation, a clear provisional-candle note, and a prominent stale/unavailable warning that retains persisted values without calling them live.
+- Automated backend and frontend state tests for the WebSocket contract, historical seed, revisions, out-of-order reconciliation, and unavailable status.
 
 ## Scope
 
-This application is for coursework and simulated observation/replay only. It does not provide trading advice or place trades. Yahoo Finance availability is external and not guaranteed; the dashboard-facing transport and visualization have not been built yet.
+This application is for coursework and simulated observation/replay only. It does not provide trading advice or place trades. Yahoo Finance availability is external and not guaranteed. Replay controls and a final submission video are not implemented yet.

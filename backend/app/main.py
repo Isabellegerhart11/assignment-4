@@ -2,27 +2,53 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import initialize_database
+from .dashboard import MarketDashboardSession
 from .models import HealthResponse, ObservationRecord
 from .repository import ObservationRepository
 from .settings import Settings
 
+SessionFactory = Callable[[ObservationRepository, Settings], MarketDashboardSession]
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    session_factory: SessionFactory | None = None,
+) -> FastAPI:
     """Create the API with local-only CORS and database startup initialization."""
 
     active_settings = settings or Settings.from_environment()
+    repository = ObservationRepository(active_settings.database_path)
+    dashboard = (
+        session_factory(repository, active_settings)
+        if session_factory is not None
+        else MarketDashboardSession(
+            repository,
+            symbol=active_settings.market_symbol,
+            history_limit=active_settings.history_limit,
+            seed_history=active_settings.seed_history,
+            enable_live_feed=active_settings.enable_live_feed,
+            force_unavailable=active_settings.force_unavailable,
+        )
+    )
 
     @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         initialize_database(active_settings.database_path)
-        yield
+        await dashboard.start()
+        app.state.dashboard = dashboard
+        try:
+            yield
+        finally:
+            await dashboard.stop()
 
     app = FastAPI(title=active_settings.application_name, lifespan=lifespan)
     app.add_middleware(
@@ -32,8 +58,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET"],
         allow_headers=["content-type"],
     )
-    repository = ObservationRepository(active_settings.database_path)
-
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     def health() -> HealthResponse:
         return HealthResponse()
@@ -55,6 +79,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             symbol=symbol,
             interval_seconds=interval_seconds,
         )
+
+    @app.websocket("/ws/market/{symbol}")
+    async def market_dashboard(websocket: WebSocket, symbol: str) -> None:
+        """Stream a persisted snapshot followed by live candles and feed status."""
+
+        await dashboard.connect(websocket, symbol)
 
     return app
 

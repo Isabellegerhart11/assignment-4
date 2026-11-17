@@ -92,6 +92,43 @@ class ObservationRepository:
             ).fetchall()
         return [self._record_from_row(row) for row in rows]
 
+    def list_latest_observations(
+        self,
+        *,
+        source: str,
+        symbol: str,
+        interval_seconds: int,
+    ) -> list[ObservationRecord]:
+        """Return the newest revision for each candle in chronological chart order."""
+
+        with database_connection(self._database_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT observation.*
+                FROM market_observations AS observation
+                INNER JOIN (
+                    SELECT candle_start_at_utc, MAX(revision) AS latest_revision
+                    FROM market_observations
+                    WHERE source = ? AND symbol = ? AND interval_seconds = ?
+                    GROUP BY candle_start_at_utc
+                ) AS latest
+                    ON observation.candle_start_at_utc = latest.candle_start_at_utc
+                    AND observation.revision = latest.latest_revision
+                WHERE observation.source = ? AND observation.symbol = ?
+                    AND observation.interval_seconds = ?
+                ORDER BY observation.candle_start_at_utc ASC
+                """,
+                (
+                    source,
+                    symbol.upper(),
+                    interval_seconds,
+                    source,
+                    symbol.upper(),
+                    interval_seconds,
+                ),
+            ).fetchall()
+        return [self._record_from_row(row) for row in rows]
+
     @staticmethod
     def _identity_values(observation: ObservationInput) -> tuple[str, str, int, str]:
         return (

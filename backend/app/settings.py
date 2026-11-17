@@ -20,6 +20,11 @@ class Settings:
     database_path: Path
     frontend_origin: str
     application_name: str = "Market Workstation API"
+    market_symbol: str = "AAPL"
+    history_limit: int = 60
+    seed_history: bool = False
+    enable_live_feed: bool = False
+    force_unavailable: bool = False
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -36,4 +41,18 @@ class Settings:
         return cls(
             database_path=database_path,
             frontend_origin=os.getenv("FRONTEND_ORIGIN", "http://localhost:5173"),
+            market_symbol=os.getenv("MARKET_SYMBOL", "AAPL").upper(),
+            history_limit=int(os.getenv("MARKET_HISTORY_LIMIT", "60")),
+            seed_history=_environment_flag("MARKET_SEED_HISTORY", default=True),
+            enable_live_feed=_environment_flag("MARKET_ENABLE_LIVE_FEED", default=True),
+            force_unavailable=_environment_flag("MARKET_FORCE_UNAVAILABLE", default=False),
         )
+
+
+def _environment_flag(name: str, *, default: bool) -> bool:
+    """Read an explicit local boolean without accepting ambiguous values."""
+
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
