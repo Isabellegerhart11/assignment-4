@@ -5,11 +5,12 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from .database import initialize_database
-from .models import HealthResponse
+from .models import HealthResponse, ObservationRecord
+from .repository import ObservationRepository
 from .settings import Settings
 
 
@@ -31,10 +32,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET"],
         allow_headers=["content-type"],
     )
+    repository = ObservationRepository(active_settings.database_path)
 
     @app.get("/health", response_model=HealthResponse, tags=["system"])
     def health() -> HealthResponse:
         return HealthResponse()
+
+    @app.get(
+        "/api/observations/{symbol}",
+        response_model=list[ObservationRecord],
+        tags=["market-data"],
+    )
+    def observations(
+        symbol: str,
+        source: str = Query(default="yahoo-finance", min_length=1),
+        interval_seconds: int = Query(default=60, gt=0),
+    ) -> list[ObservationRecord]:
+        """Retrieve every stored observation version in chronological replay order."""
+
+        return repository.list_observations(
+            source=source,
+            symbol=symbol,
+            interval_seconds=interval_seconds,
+        )
 
     return app
 

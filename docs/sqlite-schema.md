@@ -10,9 +10,9 @@ Each row is an immutable normalized version of one candle observation.
 | --- | --- |
 | `observation_id` | Application-generated UUID; stable identity for this stored version. |
 | `source` | Data provider identifier, initially `yahoo-finance`. |
-| `source_observation_id` | Provider identifier when supplied; otherwise null. |
+| `source_observation_id` | Provider identifier when supplied; otherwise null. The observed Yahoo `id` is an instrument identifier (`AAPL`), not assumed to be a unique tick identifier. |
 | `symbol` | Normalized instrument symbol. |
-| `interval_seconds` | Candle interval, initially proposed as 60 seconds. |
+| `interval_seconds` | Candle interval; Stage 3 accepts the approved 60-second interval. |
 | `candle_start_at_utc` | Start of the candle interval in UTC. |
 | `source_time_utc` | Time reported by the source, when available. |
 | `received_at_utc` | UTC time the backend received the message. |
@@ -20,7 +20,7 @@ Each row is an immutable normalized version of one candle observation.
 | `revision` | Monotonically increasing version for the logical candle. |
 | `is_complete` | Whether the candle interval has closed. |
 | `payload_hash` | Canonical-content hash for duplicate detection. |
-| `raw_payload_json` | Optional redacted provider payload for troubleshooting. |
+| `raw_payload_json` | Compact public provider payload retained for troubleshooting; it must never contain credentials or private data. |
 
 ## Logical identity and indexes
 
@@ -28,9 +28,9 @@ A logical candle is identified by `(source, symbol, interval_seconds, candle_sta
 
 ## Ingestion rules
 
-- **Duplicate:** if the same logical candle and payload hash already exist, retain the existing row and do not create a new revision.
-- **Revision:** changed values for an existing logical candle append a row with the next revision. Earlier rows remain available for audit and replay analysis.
-- **Out of order:** store the observation using its candle time; retrieval and replay sort by candle time and then revision. A correction to an older candle must cause a chart resynchronization rather than silently being discarded.
-- **Completion:** the active candle is stored with `is_complete = false`. A final update after the interval closes is stored as a newer revision with `is_complete = true`.
+- **Duplicate:** the candle builder first suppresses an identical normalized source event. The repository then suppresses any matching logical-candle content hash, retaining the existing row.
+- **Revision:** changed values for an existing logical candle append a row with the next revision. The payload hash excludes local receipt metadata and raw troubleshooting JSON, so a repeat with only a later receipt time does not manufacture a revision. Earlier rows remain available for audit and replay analysis.
+- **Out of order:** the builder uses the source timestamp to place a tick in its one-minute interval. A non-duplicate tick for an already closed interval produces a new final revision. Retrieval and replay sort by candle time and then revision.
+- **Completion:** the active candle is stored with `is_complete = false`. The first tick in a later minute stores the prior interval as a newer `is_complete = true` revision.
 
 The current DDL creates the table, logical-candle revision constraint, duplicate-content constraint, and a replay-order index. Database initialization and the repository rules are covered by automated tests in `backend/tests/`.

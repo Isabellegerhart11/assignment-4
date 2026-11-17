@@ -1,17 +1,17 @@
 # Design notes
 
-> Status: initial decisions and open questions for Part 4.1.
+> Status: Stage 3 backend ingestion is implemented and verified with deterministic fake-feed tests plus one bounded live AAPL smoke test. Frontend and browser-facing features remain open.
 
 ## Technology choices
 
 - **Frontend (planned):** Vue 3 with TypeScript and Vite.
-- **Backend:** FastAPI with Uvicorn and typed Pydantic models. A `/health` endpoint and application factory now exist.
-- **Persistence:** SQLite for local, inspectable records. Initialization and an append-only observation repository now exist.
-- **Market source (planned):** Yahoo Finance through the `yfinance` asynchronous WebSocket client, subject to live message-shape verification.
+- **Backend:** FastAPI with Uvicorn and typed Pydantic models. `/health` and chronological observation retrieval endpoints exist.
+- **Persistence:** SQLite for local, inspectable records. Initialization and an append-only observation repository exist.
+- **Market source:** Yahoo Finance through `yfinance.AsyncWebSocket`. The adapter, normalizer, feed-status model, and one-minute candle builder exist. The external source is not guaranteed and is manually smoke-tested separately from automated tests.
 - **Browser transport (planned):** a FastAPI WebSocket endpoint; REST remains useful for health checks and historical retrieval.
 - **Charting (planned):** TradingView Lightweight Charts, using a candlestick series and a volume histogram.
 
-The current CORS policy allows only `http://localhost:5173`, the planned local Vue development-server address. No browser endpoint has been created yet.
+The current CORS policy allows only `http://localhost:5173`, the planned local Vue development-server address. No browser WebSocket endpoint has been created yet.
 
 ## Data presentation
 
@@ -19,18 +19,22 @@ The dashboard should prominently identify the selected symbol, interval, provide
 
 ## Reliability choices
 
-- Persist before broadcasting so the database provides an auditable record of what the dashboard received.
+- Persist before future browser broadcasting so the database provides an auditable record of what the dashboard received.
 - Maintain append-only revisions instead of overwriting changed candles.
-- Use reconnect backoff for provider failures and show `stale` or `unavailable` rather than implying live data.
+- Use reconnect delay for provider failures and typed `connecting`, `live`, `stale`, `reconnecting`, and `unavailable` statuses rather than implying live data.
 - Preserve the latest stored chart while a feed is unavailable.
+- Treat Yahoo `id` as a source-provided instrument identifier, not proof of a unique event. The duplicate fingerprint includes identifier, timestamps, quote fields, and raw content.
+- Use `last_size` for candle volume when available. If it is absent, derive only the non-negative range from at least two `day_volume` values; otherwise record zero. This is an approximation to document in the UI, not exchange-grade trade volume.
 
-## Decisions requiring confirmation before implementation
+## Confirmed decisions and remaining work
 
-1. Demonstration symbol: use `AAPL`; test `BTC-USD` as a backup if Yahoo availability is more dependable.
-2. Default candle interval: one minute.
-3. Startup behavior: load a limited Yahoo historical seed, then apply live updates while clearly labeling historical, live, and replayed data.
-4. Replay controls: 1×, 5×, and 20× with clear replay labeling.
+1. **Symbol:** use `AAPL`; test `BTC-USD` only if needed as a backup. AAPL was used for the Stage 3 live smoke test.
+2. **Interval:** one minute. The candle builder explicitly rejects another interval for this deliverable stage.
+3. **Startup:** a limited Yahoo historical seed before live updates is approved but not implemented yet. Historical, live, and replayed rows will need distinct UI labels.
+4. **Replay:** 1×, 5×, and 20× are approved but not implemented yet.
 
-## Known limitation
+## Known limitations
 
-Yahoo Finance and `yfinance` availability, timing, and message fields must be verified after the feed adapter exists. Frequent browser updates alone must not be represented as proof that the source is current.
+- The tested live AAPL source delivered public quote messages with `id`, `time`, `price`, `last_size`, and `day_volume`; Yahoo may change fields or availability without notice.
+- One local Python environment initially could not validate Yahoo's TLS certificate through its system store. Configuring `SSL_CERT_FILE` to certifi's CA bundle preserved verification and enabled the smoke test; disabling certificate verification is not an acceptable workaround.
+- No historical seed, browser WebSocket endpoint, Vue UI, data-age calculation/display, chart, replay control, or visual unavailable-feed evidence exists yet.

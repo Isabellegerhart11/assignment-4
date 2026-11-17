@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 
 class FeedState(str, Enum):
-    """States that the future market-data feed can report to clients."""
+    """States reported by the market-data feed adapter."""
 
     CONNECTING = "connecting"
     LIVE = "live"
@@ -21,11 +21,66 @@ class FeedState(str, Enum):
     REPLAY = "replay"
 
 
+class FeedStatus(BaseModel):
+    """Current health of one provider subscription."""
+
+    state: FeedState
+    source: str
+    symbol: str
+    observed_at_utc: datetime
+    last_source_time_utc: datetime | None = None
+    last_receipt_time_utc: datetime | None = None
+    reconnect_attempt: int = Field(default=0, ge=0)
+    detail: str | None = None
+
+    @field_validator("symbol")
+    @classmethod
+    def normalize_symbol(cls, value: str) -> str:
+        return value.upper()
+
+    @field_validator("observed_at_utc", "last_source_time_utc", "last_receipt_time_utc")
+    @classmethod
+    def require_utc_aware_time(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("timestamps must include a timezone")
+        return value.astimezone(UTC)
+
+
 class HealthResponse(BaseModel):
     """Response returned by the local health endpoint."""
 
     status: str = "ok"
     database: str = "ready"
+
+
+class MarketTick(BaseModel):
+    """A normalized Yahoo Finance price update before candle aggregation."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    source: str = Field(min_length=1, max_length=100)
+    source_observation_id: str | None = Field(default=None, max_length=255)
+    symbol: str = Field(min_length=1, max_length=32)
+    source_time_utc: datetime
+    received_at_utc: datetime
+    price: Decimal = Field(gt=0)
+    last_size: Decimal | None = Field(default=None, ge=0)
+    day_volume: Decimal | None = Field(default=None, ge=0)
+    raw_payload_json: str
+
+    @field_validator("symbol")
+    @classmethod
+    def normalize_symbol(cls, value: str) -> str:
+        return value.upper()
+
+    @field_validator("source_time_utc", "received_at_utc")
+    @classmethod
+    def require_utc_aware_time(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            raise ValueError("timestamps must include a timezone")
+        return value.astimezone(UTC)
 
 
 class ObservationInput(BaseModel):
