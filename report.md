@@ -3,7 +3,7 @@
 ## Submission links
 
 - **GitHub repository:** [github.com/Isabellegerhart11/assignment-4](https://github.com/Isabellegerhart11/assignment-4)
-- **Submitted commit:** _Pending final Stage 5 verification and push_
+- **Submitted commit:** [`c5ee50bce4e24b1e890ae0312b5c579f213154ec`](https://github.com/Isabellegerhart11/assignment-4/commit/c5ee50bce4e24b1e890ae0312b5c579f213154ec) — `feat: add market replay and CI`
 - **30–60 second demonstration video:** **Placeholder — replace with an accessible video URL after recording.**
 
 ## Completed work
@@ -26,7 +26,7 @@ The dashboard now also supports stored-observation replay. It uses a separate Fa
 
 Deterministic pytest checks cover schema initialization, duplicate/revision/out-of-order rules, Yahoo-event normalization and candle building, historical seed, live WebSocket contract, forced unavailable state, and replay receipt-time order/control events (**17 passed; one upstream TestClient deprecation warning**). Vitest covers live and replay client-state reconciliation (**3 passed**). A Playwright Chromium test runs the local Vue UI against a mocked browser WebSocket and verifies replay selection, 20× speed, Start/Pause/Reset controls, non-live labelling, and revised/out-of-order replay events (**1 passed**). TypeScript checking and the Vite production build passed. A temporary clean local clone installed declared dependencies and repeated the same backend/frontend/browser checks successfully. GitHub Actions runs those backend/frontend/browser checks and a production frontend build on pushes and pull requests.
 
-The live provider test remains deliberately separate from deterministic checks. A bounded AAPL smoke test previously stored two public Yahoo events. A browser smoke test displayed the approved BTC-USD fallback live when post-close AAPL became stale. A forced-unavailable local browser check retained chart data and visibly stated that it was not live. Exact final local, clean-checkout, and CI results are documented in [`docs/testing.md`](docs/testing.md) and [`docs/evidence-log.md`](docs/evidence-log.md).
+The live provider test remains deliberately separate from deterministic checks. A bounded AAPL smoke test previously stored two public Yahoo events. A browser smoke test displayed the approved BTC-USD fallback live when post-close AAPL became stale. A forced-unavailable local browser check retained chart data and visibly stated that it was not live. The required GitHub Actions workflow [completed successfully](https://github.com/Isabellegerhart11/assignment-4/actions/runs/44618254000) for the submitted Stage 5 implementation commit. Exact local, clean-checkout, and CI results are documented in [`docs/testing.md`](docs/testing.md) and [`docs/evidence-log.md`](docs/evidence-log.md).
 
 ## Remaining limitations and final submission step
 
