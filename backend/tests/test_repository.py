@@ -97,6 +97,22 @@ def test_out_of_order_observations_are_retrieved_in_candle_order(tmp_path: Path)
     assert [record.candle_start_at_utc for record in stored] == [earlier, later]
 
 
+def test_replay_observations_use_receipt_time_not_candle_time(tmp_path: Path) -> None:
+    repository = repository_for(tmp_path)
+    later = datetime(2026, 11, 17, 14, 31, tzinfo=UTC)
+    earlier = datetime(2026, 11, 17, 14, 30, tzinfo=UTC)
+    repository.persist(make_observation(candle_start=later, received_at=earlier))
+    repository.persist(
+        make_observation(candle_start=earlier, received_at=earlier + timedelta(seconds=1))
+    )
+
+    records = repository.list_replay_observations(
+        source="yahoo-finance", symbol="AAPL", interval_seconds=60
+    )
+
+    assert [record.candle_start_at_utc for record in records] == [later, earlier]
+
+
 def test_dashboard_query_returns_only_the_latest_revision_per_candle(tmp_path: Path) -> None:
     repository = repository_for(tmp_path)
     earlier = datetime(2026, 11, 17, 14, 30, tzinfo=UTC)

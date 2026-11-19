@@ -1,48 +1,39 @@
 # Market-data data flow
 
-> Status: the Yahoo adapter, normalizer, one-minute candle builder, SQLite persistence, historical seed, browser WebSocket, and Vue dashboard are implemented. Replay is still planned.
+> Status: live ingestion, SQLite persistence, the live dashboard, replay, deterministic tests, and CI are implemented. The recorded demonstration video is still pending.
 
 ```text
-Yahoo Finance `AsyncWebSocket` live quote
-        |
+Yahoo Finance AsyncWebSocket quote
+        │
         v
-feed adapter -> normalizer -> one-minute candle builder
-                                      |
-                                      v
-                         append-only SQLite observations
-                              |                       |
-                              v                       v
-             GET /api/observations/{symbol}     /ws/market/{symbol}
-                                                        |
-                                                        v
-                                     Vue dashboard + candlestick/volume chart
+normalizer ──> one-minute candle builder ──> append-only SQLite revisions
+                                                    │
+                      ┌─────────────────────────────┼────────────────────────────┐
+                      v                             v                            v
+         GET /api/observations/{symbol}   /ws/market/{symbol}        /ws/replay/{symbol}
+             candle/revision audit order    snapshot + live events       receipt-time playback
 ```
 
-## Live path
+## Live ingestion and dashboard path
 
-1. `YahooFinanceFeedAdapter` subscribes to the approved primary symbol, `AAPL`, through `yfinance.AsyncWebSocket`. `BTC-USD` remains a backup only.
-2. `YahooMessageNormalizer` requires a symbol (the observed feed supplies `id`), `price`, and `time`; it stores source time, UTC receipt time, provider name, an available raw identifier, and compact raw JSON. The observed Yahoo `time` is epoch milliseconds.
-3. `OneMinuteCandleBuilder` sorts ticks by source time, then receipt time, and emits the active candle with `is_complete = false`. The first tick in a newer interval writes a final revision for the prior interval. A later old tick creates another final correction revision.
-4. `MarketIngestionService` persists each emission before `MarketDashboardSession` broadcasts it. The repository suppresses exact normalized duplicates and appends non-duplicate revisions.
-5. On backend startup, `YahooHistoricalSeeder` fetches at most 60 completed one-minute bars and marks their raw context as `historical_context`. This provides chart context but is never labelled as live streaming.
-6. `/ws/market/{symbol}` sends (a) one `snapshot` containing the newest persisted revision of each candle, (b) `candle` events for newly persisted live revisions, and (c) `feed_status` events. Candle events contain their source and receipt timestamps.
-7. The Vue client uses incremental chart updates only for a newest candle; a revision to an older candle rebuilds from the authoritative latest snapshot state.
+1. `YahooFinanceFeedAdapter` subscribes to `AAPL` with `yfinance.AsyncWebSocket`; `BTC-USD` is only an approved fallback.
+2. `YahooMessageNormalizer` records the provider, normalized symbol, source time, UTC receipt time, source identifier when available, and compact raw public payload JSON.
+3. `OneMinuteCandleBuilder` writes the active candle as provisional (`is_complete: false`). A later minute finalizes the prior candle with a new append-only revision. A late tick for a closed minute makes another final revision.
+4. The repository suppresses exact normalized duplicates and preserves changed revisions. It persists before the dashboard session broadcasts an event.
+5. Startup fetches up to 60 completed Yahoo one-minute bars. Those rows are marked in raw context as `historical_context`; the dashboard calls them historical context, never live streaming.
+6. `/ws/market/{symbol}` sends a `snapshot` of the newest revision per candle before it sends future `candle` or `feed_status` events. A browser incrementally updates only the newest candle and rebuilds the chart for an earlier revision.
 
-## Retrieval and replay path
+## Replay path
 
-1. The dashboard receives current persisted chart context from its WebSocket snapshot; REST remains available for retrieval by a future replay service.
-2. The implemented REST endpoint/repository returns all stored revisions in chronological candle order, then revision order.
-3. A future replay service will send the same event shape used by the live path at the approved 1×, 5×, or 20× speed.
-4. The future dashboard will label the mode as replay rather than live.
+1. The user selects **Replay persisted data**, which opens a separate `/ws/replay/{symbol}` connection. The active live connection remains separate and is not re-labelled as replay.
+2. The backend loads all immutable revisions from SQLite ordered by `received_at_utc`, then stable creation/identity ties. Therefore a previously received later-minute candle can be displayed before an earlier-minute candle, exactly as the backend originally observed it.
+3. The server sends an empty `replay_snapshot` and a `replay_status` event first. It then accepts `replay_control` messages for `start`, `pause`, and `reset`; `start` accepts only the approved speeds: 1×, 5×, or 20×.
+4. Each `replay_candle` retains its original source and receipt timestamps and original revision. The Vue state uses the same safe reconciliation logic as live data, so an older revision rebuilds the chart rather than assuming arrival order.
+5. The dashboard explicitly displays **Replay mode**, a replay state, the original timestamps, and that stored records are **not live data**. It does not show a live data-age claim while replay is active.
+6. Relative receipt-time delays are divided by the selected speed. Very long gaps are capped at five seconds before scaling so a recorded session can be demonstrated; the stored ordering and timestamps are not altered.
 
-## Feed states
+## Feed and evidence states
 
-The implemented adapter publishes `connecting`, `live`, `stale`, `reconnecting`, and `unavailable` as typed `FeedStatus` values. A stale state follows a configurable period without a valid normalized quote; repeated connection failures end in `unavailable`. The dashboard shows source/receipt times and data age, falling back to the latest persisted candle when a forced-unavailable status has no provider timestamps. `replay` remains a future UI mode.
+The Yahoo adapter reports `connecting`, `live`, `stale`, `reconnecting`, and `unavailable`. The replay transport uses the distinct playback states `paused`, `running`, and `completed`, rather than a provider-feed state. `MARKET_FORCE_UNAVAILABLE=true` remains a deterministic local display check, not an assertion that Yahoo itself failed.
 
-## Evidence to capture
-
-- A live AAPL event arriving from Yahoo Finance and the corresponding persisted observations. **Captured in Stage 3.**
-- Retrieval of chronological persisted revisions. **Covered by automated API test.**
-- The browser WebSocket snapshot, live update, source/receipt-time display, and candlestick/volume chart. **Captured in Stage 4 using BTC-USD as the approved fallback after the post-close AAPL feed became stale.**
-- Retrieval/replay of stored observations in the dashboard. **Replay is future.**
-- A controlled unavailable-feed state in the dashboard. **Captured in Stage 4 with `MARKET_FORCE_UNAVAILABLE=true`; this is deterministic local evidence, not a Yahoo outage.**
+Evidence is captured in [`evidence-log.md`](evidence-log.md). The planned 30–60 second walkthrough is in [`demo-script.md`](demo-script.md).

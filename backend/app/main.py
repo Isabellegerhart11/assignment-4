@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .database import initialize_database
 from .dashboard import MarketDashboardSession
 from .models import HealthResponse, ObservationRecord
+from .replay import MarketReplaySession
 from .repository import ObservationRepository
 from .settings import Settings
 
@@ -72,7 +73,7 @@ def create_app(
         source: str = Query(default="yahoo-finance", min_length=1),
         interval_seconds: int = Query(default=60, gt=0),
     ) -> list[ObservationRecord]:
-        """Retrieve every stored observation version in chronological replay order."""
+        """Retrieve every stored observation version in candle/revision audit order."""
 
         return repository.list_observations(
             source=source,
@@ -85,6 +86,18 @@ def create_app(
         """Stream a persisted snapshot followed by live candles and feed status."""
 
         await dashboard.connect(websocket, symbol)
+
+    @app.websocket("/ws/replay/{symbol}")
+    async def market_replay(websocket: WebSocket, symbol: str) -> None:
+        """Replay all persisted observation revisions for the requested symbol."""
+
+        if symbol.upper() != active_settings.market_symbol:
+            await websocket.close(
+                code=1008,
+                reason=f"Only {active_settings.market_symbol} is configured for this dashboard.",
+            )
+            return
+        await MarketReplaySession(repository, symbol=symbol).connect(websocket)
 
     return app
 

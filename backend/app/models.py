@@ -175,3 +175,52 @@ class DashboardStatusEvent(BaseModel):
 
     type: Literal["feed_status"] = "feed_status"
     status: FeedStatus
+
+
+class ReplayState(str, Enum):
+    """Playback state for a single browser replay session."""
+
+    PAUSED = "paused"
+    RUNNING = "running"
+    COMPLETED = "completed"
+
+
+class ReplayControl(BaseModel):
+    """A browser command for an independent persisted-observation replay."""
+
+    type: Literal["replay_control"] = "replay_control"
+    action: Literal["start", "pause", "reset"]
+    speed: Literal[1, 5, 20] | None = None
+
+
+class ReplaySnapshotEvent(BaseModel):
+    """First replay event; it establishes a deliberately empty playback view."""
+
+    type: Literal["replay_snapshot"] = "replay_snapshot"
+    data_origin: Literal["replay"] = "replay"
+    source_label: str = "Persisted SQLite observations"
+    symbol: str
+    interval_seconds: int = 60
+    candles: list[ObservationRecord] = Field(default_factory=list)
+
+
+class ReplayCandleEvent(BaseModel):
+    """One original observation revision emitted in receipt-time order."""
+
+    type: Literal["replay_candle"] = "replay_candle"
+    data_origin: Literal["replay"] = "replay"
+    candle: ObservationRecord
+    sequence: int = Field(ge=1)
+
+
+class ReplayStatusEvent(BaseModel):
+    """Progress and state information for the persisted replay."""
+
+    type: Literal["replay_status"] = "replay_status"
+    data_origin: Literal["replay"] = "replay"
+    state: ReplayState
+    symbol: str
+    speed: Literal[1, 5, 20]
+    cursor: int = Field(ge=0)
+    total: int = Field(ge=0)
+    detail: str | None = None

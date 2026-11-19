@@ -92,6 +92,31 @@ class ObservationRepository:
             ).fetchall()
         return [self._record_from_row(row) for row in rows]
 
+    def list_replay_observations(
+        self,
+        *,
+        source: str,
+        symbol: str,
+        interval_seconds: int,
+    ) -> list[ObservationRecord]:
+        """Return every immutable observation in original receipt-time order.
+
+        Receipt time, rather than candle time, is the sequence the local backend
+        observed.  The stable follow-up fields make equal receipt times
+        deterministic while preserving revisions and out-of-order arrivals.
+        """
+
+        with database_connection(self._database_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT * FROM market_observations
+                WHERE source = ? AND symbol = ? AND interval_seconds = ?
+                ORDER BY received_at_utc ASC, created_at_utc ASC, observation_id ASC
+                """,
+                (source, symbol.upper(), interval_seconds),
+            ).fetchall()
+        return [self._record_from_row(row) for row in rows]
+
     def list_latest_observations(
         self,
         *,

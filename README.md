@@ -1,108 +1,112 @@
-# Market Workstation — Assignment 4
+# Market Workstation — Assignment 4, Part 4.1
 
-## Status
+## What this project does
 
-Stages 1–4 are complete: the repository, FastAPI/SQLite ingestion backend, local Vue dashboard, persisted Yahoo historical seed, browser WebSocket, chart, deterministic tests, and bounded browser smoke tests exist. Replay controls, indicators, trading behavior, external hosting, and the submission video are still pending or explicitly out of scope.
+This local coursework application displays one-minute Yahoo Finance market data as candlesticks with volume, persists each received candle revision in SQLite, and offers a visibly separate playback of stored observations. It is observational only; it never places trades.
 
-## Part 4.1 goal
+- **Primary symbol:** `AAPL`; `BTC-USD` is an approved fallback for an unavailable or stale Yahoo feed.
+- **Source:** Yahoo Finance through `yfinance`, labelled in the dashboard as `Yahoo Finance via yfinance`.
+- **Live path:** a FastAPI WebSocket sends a persisted historical-context snapshot, then live candle revisions and feed-status changes to a Vue dashboard.
+- **Replay path:** a separate WebSocket replays all immutable SQLite records in original receipt-time order at 1×, 5×, or 20×. The UI says **Replay mode** and **not live data** throughout playback.
 
-Build a local Vue and FastAPI dashboard that receives live Yahoo Finance market data, displays updating candlesticks and volume, persists observations in SQLite, and supports retrieval and replay. The dashboard must disclose its source, data age, and feed state.
-
-## Current architecture
+## Architecture
 
 ```text
-Yahoo Finance AsyncWebSocket
-        |
-        v
-normalizer -> one-minute candle builder -> append-only SQLite
-                                             |
-                   |-------------------------|
-                   v                         v
-GET /api/observations/{symbol}     /ws/market/{symbol}
-                                             |
-                                             v
-                              Vue + Lightweight Charts dashboard
-
-The WebSocket sends a persisted historical-context snapshot first, followed by live candle revisions and typed feed-status transitions.
+Yahoo Finance AsyncWebSocket ──> normalizer ──> one-minute candle builder
+                                                  │
+                                                  v
+                                     append-only SQLite observations
+                                           │                    │
+                                           v                    v
+                           /ws/market/{symbol}      /ws/replay/{symbol}
+                              live dashboard             replay controls
+                                           │                    │
+                                           └──── Vue + Lightweight Charts ────┘
 ```
 
-The detailed data flow, schema, design choices, and test strategy are in [`docs/`](docs/).
+The live snapshot contains the newest persisted revision per candle. Replay intentionally starts from an empty chart and delivers every stored revision, including out-of-order arrivals, by original receipt time.
 
-## Local startup
+## Clean-checkout setup
 
-The backend requires Python 3.11 or later. From the repository root:
+Requirements: Python 3.11+ and a current Node.js LTS release. No credentials are required.
 
 ```bash
+git clone https://github.com/Isabellegerhart11/assignment-4.git
+cd assignment-4
 python3 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
-cd backend
-../.venv/bin/uvicorn app.main:app --reload
+cd frontend
+npm ci
+npx playwright install chromium
+cd ..
 ```
 
-If your Python installation cannot locate its trusted certificate store, first run `.venv/bin/python -m certifi` and use the printed path as `SSL_CERT_FILE` when starting the backend. Do not disable TLS verification.
+Start the backend in one terminal:
 
-In a second terminal, start the frontend:
+```bash
+PYTHONPATH=backend .venv/bin/uvicorn app.main:app --reload
+```
+
+Start the frontend in another:
 
 ```bash
 cd frontend
-npm install
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. The health endpoint is `http://127.0.0.1:8000/health`. Startup creates the ignored SQLite database at `data/market.db` unless `MARKET_DB_PATH` is set. CORS permits the local Vite address, `http://localhost:5173`.
+Open `http://127.0.0.1:5173`. Startup creates the ignored local SQLite database at `data/market.db` and, by default, seeds up to 60 completed one-minute Yahoo bars before it begins the live subscription. That seed is labelled **historical context**, not live data.
 
-No credentials are required. Optional local-only settings are `MARKET_SYMBOL` (default `AAPL`), `MARKET_HISTORY_LIMIT` (default `60` one-minute bars), `MARKET_SEED_HISTORY`, and `MARKET_ENABLE_LIVE_FEED`. To demonstrate the non-live display deterministically, set `MARKET_FORCE_UNAVAILABLE=true`; it does not contact Yahoo and retains any already persisted chart data.
+If this Python installation cannot locate its trusted certificate store, run `.venv/bin/python -m certifi` and use the displayed CA-bundle path in `SSL_CERT_FILE` while starting the backend. Do not disable TLS verification.
 
-Run the backend tests from the repository root:
+## Local configuration
 
-```bash
-PYTHONPATH=backend .venv/bin/pytest backend/tests -q
-```
+All settings are optional and local. Never commit a `.env` file, database, virtual environment, or token.
 
-The retrieval endpoint returns all stored versions in chronological candle/revision order:
+- `MARKET_SYMBOL` — default `AAPL`.
+- `MARKET_HISTORY_LIMIT` — default `60` completed one-minute seed bars.
+- `MARKET_SEED_HISTORY` and `MARKET_ENABLE_LIVE_FEED` — set either to `false` for isolated local checks.
+- `MARKET_FORCE_UNAVAILABLE=true` — deterministic local unavailable-feed display. It is not evidence of a Yahoo outage.
+- `MARKET_DB_PATH` — alternate local SQLite path.
+- `FRONTEND_ORIGIN` — defaults to `http://localhost:5173` for restricted CORS.
+
+## Replay controls
+
+Select **Replay persisted data**, then choose 1×, 5×, or 20× and use **Start**, **Pause**, or **Reset**. Replay uses `/ws/replay/AAPL`; it preserves each original source and receipt timestamp and delivers rows in receipt-time order. Long gaps are capped at five seconds before speed scaling so a recorded market session remains practical to demonstrate; ordering and original timestamps are never changed.
+
+The retrieval endpoint remains available for audit in candle/revision order:
 
 ```text
 GET /api/observations/AAPL?source=yahoo-finance&interval_seconds=60
 ```
 
-## Limited live smoke test
+## Tests and production build
 
-The live source is deliberately not an automated-test dependency. With the backend dependencies installed, run one short manual smoke test from the repository root. It ends after two persisted events or 20 seconds:
+From the repository root:
 
 ```bash
-# First run: .venv/bin/python -m certifi
-# Copy that printed CA-bundle path into SSL_CERT_FILE below if your Python setup needs it.
+PYTHONPATH=backend .venv/bin/pytest backend/tests -q
+cd frontend
+npm test
+npm run build
+npm run test:browser
+```
+
+The Playwright browser test uses a deterministic mocked local WebSocket and does not contact Yahoo. The separate bounded live smoke test is optional and documented in [`docs/evidence-log.md`](docs/evidence-log.md):
+
+```bash
 SSL_CERT_FILE=/path/to/certifi/cacert.pem PYTHONPATH=backend \
   .venv/bin/python backend/scripts/live_smoke.py --symbol AAPL --seconds 20 --event-limit 2
 ```
 
-The command uses normal TLS certificate verification and writes only to the ignored local SQLite database. Do not disable TLS verification. On 2026-11-17, it received and stored two AAPL messages. See [`docs/evidence-log.md`](docs/evidence-log.md) for the observed field names and limitation.
-
-No credentials are needed for the implemented foundation. Do not commit credentials; local secrets belong in an ignored `.env` file, with a safe `.env.example` added only if configuration becomes necessary.
-
-## Documentation
+## Documentation and submission materials
 
 - [Data flow](docs/data-flow.md)
 - [SQLite schema](docs/sqlite-schema.md)
 - [Design notes](docs/design-notes.md)
-- [Testing plan](docs/testing.md)
+- [Testing and CI](docs/testing.md)
 - [Evidence log](docs/evidence-log.md)
+- [30–60 second demo script](docs/demo-script.md)
 - [AI-use disclosure](AI-USE.md)
-- [Submission report](report.md)
+- [Submission report draft](report.md)
 
-## Current implementation
-
-- FastAPI application factory with typed `/health`, chronological observation retrieval, and `/ws/market/{symbol}` endpoints.
-- A dashboard session that seeds a limited set of persisted, completed one-minute Yahoo bars before running the live feed.
-- A WebSocket snapshot event, live candle-revision event, and feed-status event, each carrying the relevant source/receipt timestamps.
-- Vue 3 + Vite + TypeScript dashboard in `frontend/` with TradingView Lightweight Charts candlesticks and volume bars.
-- Idempotent SQLite initialization for append-only market observations.
-- `yfinance.AsyncWebSocket` adapter for the approved `AAPL` source, with `connecting`, `live`, `stale`, `reconnecting`, and `unavailable` states.
-- Typed Yahoo-message normalization, including source time, local receipt time, source identifier when available, and compact raw payload JSON.
-- One-minute candle building: active candles are provisional and a later interval finalizes them through an append-only revision. Out-of-order corrections create a new final revision.
-- Frontend source/data-age/status presentation, a clear provisional-candle note, and a prominent stale/unavailable warning that retains persisted values without calling them live.
-- Automated backend and frontend state tests for the WebSocket contract, historical seed, revisions, out-of-order reconciliation, and unavailable status.
-
-## Scope
-
-This application is for coursework and simulated observation/replay only. It does not provide trading advice or place trades. Yahoo Finance availability is external and not guaranteed. Replay controls and a final submission video are not implemented yet.
+The final video link is deliberately left as a placeholder in `report.md` until it is recorded and uploaded.

@@ -1,16 +1,29 @@
 # Evidence log
 
-Use this curated log to connect an intended change or question to the relevant prompt or instruction, resulting files or commit, verification, decision, and remaining uncertainty. Redact credentials, personal information, and private third-party content.
+This log distinguishes live-provider observations from deterministic mocked/local verification. It contains no credentials, database contents, or private data.
 
-| Date | Intended change or question | Resulting file, diff, or commit | Verification | Decision and remaining uncertainty |
-| --- | --- | --- | --- | --- |
-| 2026-11-17 | Establish the Part 4.1 project foundation without application code or dependencies. | Initial repository structure, `.gitignore`, root documents, and `docs/` skeleton. | Workspace was empty before Stage 1; Git repository initialized and documentation files created. | Proceed to Stage 2 only after review of the planned symbol, candle interval, and historical-seeding approach. |
-| 2026-11-17 | Add the local backend/database foundation while deferring all source, frontend, and browser-transport work. | `backend/app/`, `backend/tests/`, `backend/requirements.txt`, and updated documentation. | `.venv/bin/pytest`: 5 passed in 0.20s. | The selected plan is `AAPL`, one-minute candles, limited historical seeding before live updates, and 1×/5×/20× replay. Yahoo message shape and availability remain unverified until the feed-adapter stage. |
-| 2026-11-17 | Build the Stage 3 live-market ingestion path without a browser UI. | `backend/app/market_data.py`, `backend/scripts/live_smoke.py`, retrieval endpoint, fake-feed tests, `yfinance` requirement, and updated documentation. | Deterministic suite: `PYTHONPATH=backend .venv/bin/pytest backend/tests -q` → 11 passed. A bounded AAPL smoke test stored two provisional SQLite revisions through the actual adapter. | The adapter handled an observed message with `change`, `change_percent`, `day_volume`, `exchange`, `id`, `last_size`, `market_hours`, `price`, `price_hint`, `quote_type`, and millisecond-epoch `time`. Yahoo `id` is treated as an instrument ID, not a unique tick ID. |
-| 2026-11-17 | Connect to the live Yahoo source while preserving certificate validation. | Smoke-test configuration only; no secret or certificate was committed. | The first connection attempt failed because this Python environment could not find a trusted issuer. Setting `SSL_CERT_FILE` to certifi's CA bundle allowed normal TLS validation and a successful AAPL observation. | Do not disable TLS verification. The source remains external and not guaranteed; the frontend unavailable-feed presentation is still future evidence. |
-| 2026-11-17 | Build the local live dashboard and browser WebSocket while retaining append-only persistence. | `frontend/`, `backend/app/dashboard.py`, `backend/app/history.py`, typed event models, settings, and focused tests. | Backend: 15 passed, 1 upstream `TestClient` deprecation warning. Frontend: 2 Vitest tests passed; `vue-tsc` and Vite production build passed. Production-only npm audit: 0 vulnerabilities. | The snapshot exposes only the newest revision per candle for charting, while REST keeps every revision for audit and future replay. |
-| 2026-11-17 | Run a browser-level live dashboard check. | Local backend and Vite processes only; no external upload or hosting. | AAPL loaded persisted historical context but became stale post-close. The approved `BTC-USD` fallback then showed 32 persisted candles, `live` status, data age `0s`, source and receipt times, and a provisional newest revision after a real Yahoo event. | Keep `AAPL` as the primary demonstration symbol. The BTC-USD result is fallback evidence, not a permanent product switch. Yahoo availability remains external. |
-| 2026-11-17 | Demonstrate the dashboard unavailable state without falsely representing an external outage. | Local `MARKET_FORCE_UNAVAILABLE=true` mode; no Yahoo request. | The dashboard retained 32 persisted candles, displayed `unavailable`, showed persisted source/receipt-time fallback values, and stated that the chart was not claiming live data. | This is deterministic forced-failure evidence, distinct from the live Yahoo check. |
-| 2026-11-17 | Correct a browser-only timestamp rendering error found during the first live update. | `frontend/src/App.vue`. | Initial use of `dateStyle`/`timeStyle` with `timeZoneName` caused an invalid `Intl.DateTimeFormat` option error. Explicit date/time fields fixed the render; subsequent live and unavailable browser checks completed. | Browser smoke tests remain required after presentation changes because unit tests do not exercise every locale formatter combination. |
+| Date | Change or check | Evidence and result | Limit or decision |
+| --- | --- | --- | --- |
+| 2026-11-17 | Stages 1–2 project, FastAPI, and SQLite foundation | Local repository, documentation, append-only schema/repository, and focused pytest checks created. | AAPL, one-minute candles, historical seed, and 1×/5×/20× replay were user-approved. |
+| 2026-11-17 | Stage 3 Yahoo ingestion | A bounded manual AAPL smoke test received and stored two public provider messages through `yfinance.AsyncWebSocket`; deterministic fake-event tests passed. Observed fields included `id`, `time`, `price`, `last_size`, and `day_volume`. | This was a bounded observation, not a service guarantee. Yahoo `id` is not treated as a unique event ID. |
+| 2026-11-17 | Stage 4 browser dashboard | Backend tests, frontend state checks, and production build passed. A browser view showed candlesticks, volume, timestamps, data age, a provisional candle, and a provider update using approved `BTC-USD` fallback when post-close AAPL was stale. | AAPL remains primary; BTC-USD was fallback-only evidence. |
+| 2026-11-17 | Forced unavailable display | `MARKET_FORCE_UNAVAILABLE=true` retained persisted candles and displayed a clear non-live warning in the local browser. | This is a deterministic local condition, not proof of an external Yahoo outage. |
+| 2026-11-19 | Stage 5 replay and verification | Added receipt-time SQLite replay, separate replay WebSocket, 1×/5×/20× Start/Pause/Reset controls, replay labels, pytest/Vitest/Playwright checks, CI workflow, and demo script. Local results: pytest **17 passed, 1 upstream TestClient deprecation warning**; Vitest **3 passed**; TypeScript/Vite production build passed; mocked Playwright Chromium **1 passed**. | Replay caps an individual long receipt-time wait at five seconds before speed scaling; ordering and original timestamps remain unchanged. |
+| 2026-11-19 | Stage 5 local browser and clean-checkout verification | The local browser showed a separate Replay mode, 20× selection, `running` state, receipt/source timestamps, candlestick/volume updates, and the stored-record counter advancing from 0 through 33 of 42 during playback. A temporary fresh local clone installed declared Python/Node dependencies and repeated pytest **17 passed (1 warning)**, Vitest **3 passed**, production build, and mocked Playwright **1 passed**. | The clean clone used the exact staged Stage 5 change set; ignored virtual environment, database, dependency, and build files were not added to Git. GitHub Actions result follows the authorized push. |
 
-Add focused entries as implementation progresses. Include at least one failed or revised approach before final submission.
+## Live smoke-test record
+
+The live command is deliberately time-bounded and separate from automated tests:
+
+```bash
+SSL_CERT_FILE=/path/to/certifi/cacert.pem PYTHONPATH=backend \
+  .venv/bin/python backend/scripts/live_smoke.py --symbol AAPL --seconds 20 --event-limit 2
+```
+
+On 2026-11-17 it stored two AAPL observations. The first local attempt exposed a machine certificate-store issue; using certifi's CA bundle kept normal TLS verification enabled. Disabling TLS verification is not an acceptable workaround.
+
+## Final-submission evidence still needed
+
+1. Record the 30–60 second demonstration using [`demo-script.md`](demo-script.md).
+2. Upload it somewhere the instructor can access and put the accessible link in `report.md`.
+3. Confirm the final GitHub Actions run is green and that the repository remains accessible to the instructor.

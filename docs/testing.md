@@ -1,57 +1,41 @@
-# Testing strategy
+# Testing and CI
 
-> Status: backend pytest now includes the WebSocket dashboard contract, historical seed, and forced-unavailable behavior; frontend Vitest covers event/state reconciliation. Browser smoke evidence is documented separately below. Replay remains future work.
+## Local checks
 
-## Backend tests
-
-- Normalize representative Yahoo messages and reject invalid data. **Implemented with the observed AAPL field shape as a fixture.**
-- Build provisional and completed candles from ordered events. **Implemented.**
-- Verify SQLite initialization and retrieval ordering. **Implemented.**
-- Verify duplicate suppression, append-only revisions, and out-of-order observations. **Implemented.**
-- Verify source-time/receipt-time storage. **Implemented for ingestion fixtures.** Data-age display is a frontend task.
-- Verify feed transitions for normal, stale, reconnecting, and unavailable conditions. **Implemented with fake sockets.**
-- Verify browser WebSocket snapshot/status/candle event contract. **Implemented.**
-- Verify limited historical seed records are complete and explicitly historical. **Implemented with fake Yahoo bars.**
-- Verify frontend incremental latest-candle handling, out-of-order reconciliation, and unavailable status. **Implemented with Vitest.**
-- Verify replay events and disconnect/reconnect behavior beyond the implemented reconnect UI. **Planned.**
-
-## Current test files
-
-- `backend/tests/test_database.py`: schema creation and idempotent database initialization.
-- `backend/tests/test_repository.py`: duplicate suppression, append-only revision storage, and chronological retrieval after out-of-order arrival.
-- `backend/tests/test_main.py`: health response, startup database initialization, CORS restriction to `http://localhost:5173`, and chronological observation retrieval API.
-- `backend/tests/test_market_data.py`: observed Yahoo fixture normalization, provisional/final candle revisions, duplicate suppression, out-of-order correction, and fake adapter status transitions.
-- `backend/tests/test_dashboard.py`: fake historical seed, WebSocket snapshot/status/live-candle event contract, and forced-unavailable dashboard status.
-- `frontend/src/marketState.test.ts`: snapshot application, incremental newest-candle update, out-of-order revision reconciliation, data-age calculation, and unavailable-state retention.
-
-## Frontend tests
-
-- Render source, feed state, data age, source/receipt times, and provisional-candle information. **Implemented and browser-checked.**
-- Apply ordinary candle updates and corrections deterministically. **Implemented in state tests.**
-- Distinguish live, stale, and unavailable modes. **Implemented; replay remains planned.**
-
-## Browser-level checks
-
-- Display candlesticks and volume from persisted Yahoo context. **Captured in Stage 4.**
-- Connect the dashboard to the backend WebSocket and observe one current provider update. **Captured using BTC-USD fallback.**
-- Show persisted-history replay. **Future.**
-- Show a controlled unavailable-feed condition while retaining the latest stored data. **Captured using forced local mode.**
-
-## Live evidence
-
-A separate bounded manual smoke test confirms an actual Yahoo Finance connection, captures source/receipt times and message fields, and documents observed limitations. In Stage 4, the browser showed BTC-USD (the approved backup) with `live`, data age `0s`, source/receipt timestamps, 32 persisted chart candles, and a provisional live revision. A separate forced-unavailable browser check retained 32 candles and displayed the non-live warning. Mocked tests validate application behavior but do not establish future provider availability.
-
-## Completion criteria for Part 4.1
-
-All automated checks pass, the live path is observed, the unavailable-feed state is demonstrated in the dashboard, and documentation accurately distinguishes planned, mocked, replayed, and live behavior.
-
-## Latest verification
-
-Stage 4 commands are:
+Run these after installing the dependencies described in the [README](../README.md):
 
 ```bash
 PYTHONPATH=backend .venv/bin/pytest backend/tests -q
-cd frontend && npm test && npm run build
+cd frontend
+npm test
+npm run build
+npm run test:browser
 ```
 
-Final Stage 4 results on 2026-11-17: backend pytest completed with **15 passed, 1 warning in 0.83s** (the warning is FastAPI/Starlette's upstream `TestClient` deprecation notice); frontend Vitest completed with **2 passed**; `vue-tsc` and the Vite production build passed. `npm audit --omit=dev --json` reported **0 production dependency vulnerabilities**. The browser checks use local processes only; the live Yahoo observation remains an external, time-bounded result.
+`npm run test:browser` starts a temporary local Vite server and runs a headless Chromium Playwright test. Install its browser once with `npx playwright install chromium`.
+
+## Deterministic backend coverage
+
+- Database initialization and idempotent schema creation.
+- Duplicate suppression, append-only revisions, and out-of-order logical-candle retrieval.
+- Receipt-time replay ordering, including a later-minute observation received before an earlier-minute observation.
+- Yahoo normalizer fields, provisional/final one-minute candles, fake provider status transitions, and source/receipt timestamp storage.
+- Historical-seed completion/origin marking.
+- Live dashboard WebSocket snapshot/status/candle contract and deterministic forced-unavailable state.
+- Replay WebSocket snapshot, approved 20× control, playback progress, preserved revision, reset, and pause contract.
+
+## Deterministic frontend and browser coverage
+
+- Vitest checks historical snapshot application, newest-candle incremental updates, unavailable status retention, and out-of-order revision reconciliation.
+- Vitest replay checks the 20× status, receipt-ordered older candle, revision replacement, completed state, and explicit non-live description.
+- Playwright opens the dashboard with a mocked local browser WebSocket, enters Replay mode, selects 20×, sends Start/Pause/Reset, emits out-of-order/revised records, and verifies the replay label and reconciled chart count. It never calls Yahoo.
+
+## Live and unavailable evidence
+
+The live Yahoo test is intentionally separate from the deterministic suite. `backend/scripts/live_smoke.py` has a bounded time/event limit and is used only for a manually documented observation. It is not required for CI because provider availability is external. The approved `BTC-USD` fallback is available when AAPL is stale or unavailable.
+
+`MARKET_FORCE_UNAVAILABLE=true` is the repeatable unavailable-display evidence. It preserves any database chart rows and explicitly says the chart is not live; it is not reported as a Yahoo provider outage.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request. The backend job installs Python dependencies and runs pytest. The frontend job runs `npm ci`, Vitest, TypeScript/Vite production build, installs Chromium, and runs the mocked Playwright replay check. The final pushed workflow link and result are recorded in [`evidence-log.md`](evidence-log.md).

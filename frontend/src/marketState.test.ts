@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import {
   applyDashboardEvent,
+  applyReplayEvent,
   createDashboardState,
+  createReplayState,
   dataAgeSeconds,
   latestCandle,
   orderedCandles,
@@ -96,5 +98,75 @@ describe('dashboard event state', () => {
     expect(state.feedStatus.state).toBe('unavailable')
     expect(orderedCandles(state)).toHaveLength(2)
     expect(dataAgeSeconds(state.feedStatus, Date.parse('2026-11-17T14:31:21Z'))).toBe(20)
+  })
+
+  it('replays receipt-ordered revisions at the selected speed without calling them live', () => {
+    const state = createDashboardState()
+    const replay = createReplayState()
+    const later = candle('2026-11-17T14:31:00Z', 1, '102')
+    const earlier = candle('2026-11-17T14:30:00Z', 1, '101')
+    const correction = candle('2026-11-17T14:30:00Z', 2, '98')
+
+    expect(
+      applyReplayEvent(state, replay, {
+        type: 'replay_snapshot',
+        data_origin: 'replay',
+        source_label: 'Persisted SQLite observations',
+        symbol: 'AAPL',
+        interval_seconds: 60,
+        candles: [],
+      }),
+    ).toBe('snapshot')
+    applyReplayEvent(state, replay, {
+      type: 'replay_status',
+      data_origin: 'replay',
+      state: 'running',
+      symbol: 'AAPL',
+      speed: 20,
+      cursor: 0,
+      total: 3,
+      detail: 'Replaying persisted observations in original receipt-time order.',
+    })
+    expect(replay).toMatchObject({ playback: 'running', speed: 20, cursor: 0, total: 3 })
+
+    expect(
+      applyReplayEvent(state, replay, {
+        type: 'replay_candle',
+        data_origin: 'replay',
+        candle: later,
+        sequence: 1,
+      }),
+    ).toBe('incremental')
+    expect(
+      applyReplayEvent(state, replay, {
+        type: 'replay_candle',
+        data_origin: 'replay',
+        candle: earlier,
+        sequence: 2,
+      }),
+    ).toBe('reconcile')
+    expect(
+      applyReplayEvent(state, replay, {
+        type: 'replay_candle',
+        data_origin: 'replay',
+        candle: correction,
+        sequence: 3,
+      }),
+    ).toBe('reconcile')
+    expect(orderedCandles(state)[0]?.close).toBe('98')
+    expect(replay.cursor).toBe(3)
+
+    applyReplayEvent(state, replay, {
+      type: 'replay_status',
+      data_origin: 'replay',
+      state: 'completed',
+      symbol: 'AAPL',
+      speed: 20,
+      cursor: 3,
+      total: 3,
+      detail: 'Replay completed. Stored records are not live data.',
+    })
+    expect(replay.playback).toBe('completed')
+    expect(replay.detail).toContain('not live data')
   })
 })

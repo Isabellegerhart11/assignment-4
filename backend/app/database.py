@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS market_observations (
 
 CREATE INDEX IF NOT EXISTS idx_market_observations_replay
 ON market_observations (source, symbol, interval_seconds, candle_start_at_utc, revision);
+
+CREATE INDEX IF NOT EXISTS idx_market_observations_receipt_order
+ON market_observations (source, symbol, interval_seconds, received_at_utc, created_at_utc, observation_id);
 """
 
 
